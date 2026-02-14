@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diary Calendar</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f5f5f5;
+      color: #1a1a1a;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+      padding: 12px;
+      background: #fff;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .toolbar label, .toolbar button { cursor: pointer; }
+    .toolbar input[type="file"] { display: none; }
+    .toolbar .btn {
+      padding: 8px 14px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: #fff;
+      font-size: 14px;
+    }
+    .toolbar .btn:hover { background: #f0f0f0; }
+    .paste-area {
+      flex: 1;
+      min-width: 200px;
+    }
+    .paste-area textarea {
+      width: 100%;
+      min-height: 60px;
+      padding: 8px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      resize: vertical;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 3fr;
+      gap: 16px;
+      max-width: none;
+      margin: 0;
+      height: calc(100vh - 120px);
+      min-height: 400px;
+    }
+    @media (max-width: 700px) {
+      .layout { grid-template-columns: 1fr; height: auto; min-height: 0; }
+    }
+    .list-panel {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .list-panel h2 { flex-shrink: 0; }
+    .list-panel .source-wrap {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .list-panel .source-wrap .diff-view {
+      flex: 1;
+      min-height: 200px;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 13px;
+      overflow-y: auto;
+      background: #fafafa;
+      user-select: none;
+    }
+    .list-panel .source-wrap .diff-view .diff-date { font-weight: 600; color: #1976d2; margin-top: 10px; }
+    .list-panel .source-wrap .diff-view .diff-date:first-child { margin-top: 0; }
+    .list-panel .source-wrap .diff-view .diff-deleted { color: #c62828; text-decoration: line-through; }
+    .list-panel .source-wrap .diff-view .diff-added { color: #2e7d32; }
+    .list-panel .source-wrap .btn { margin-top: 8px; }
+    .calendar-panel {
+      display: flex;
+      flex-direction: column;
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      min-height: 0;
+      overflow: hidden;
+    }
+    .calendar-panel .month-nav,
+    .calendar-panel .weekdays { flex-shrink: 0; }
+    .calendar-panel .days {
+      flex: 1;
+      min-height: 0;
+      overflow-y: scroll;
+    }
+    .month-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .month-nav span { font-weight: 600; font-size: 18px; }
+    .month-nav button {
+      padding: 6px 12px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .month-nav button:hover { background: #f0f0f0; }
+    .weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      margin-bottom: 4px;
+      font-size: 13px;
+      color: #666;
+      text-align: center;
+    }
+    .days {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(100px, 1fr));
+      grid-auto-rows: min-content;
+      gap: 6px;
+    }
+    .day-cell {
+      display: flex;
+      flex-direction: column;
+      border-radius: 6px;
+      font-size: 16px;
+      cursor: pointer;
+      position: relative;
+      min-height: 52px;
+      min-width: 100px;
+      padding: 8px;
+      overflow: visible;
+    }
+    .day-cell .day-num {
+      font-weight: 600;
+      flex-shrink: 0;
+      text-align: center;
+      font-size: 16px;
+    }
+    .day-cell .day-todos {
+      flex: 0 1 auto;
+      min-height: 0;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #444;
+      margin-top: 6px;
+      overflow-wrap: break-word;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+    .day-cell.other-month .day-todos { color: #999; }
+    .day-cell.selected .day-todos { color: rgba(255,255,255,0.95); }
+    .day-cell .day-todos ul {
+      margin: 0;
+      padding-left: 14px;
+      list-style: disc;
+      list-style-position: outside;
+    }
+    .day-cell .day-todos li {
+      white-space: normal;
+      word-break: break-word;
+      margin-bottom: 6px;
+      display: list-item;
+    }
+    .day-cell .day-todos li:last-child { margin-bottom: 0; }
+    .day-cell .day-todos li p { margin: 2px 0; }
+    .day-cell.other-month { color: #aaa; }
+    .day-cell.today { background: #e3f2fd; font-weight: 600; }
+    .day-cell.has-entry .day-num { color: #1976d2; }
+    .day-cell.selected { background: #1976d2; color: #fff; }
+    .day-cell.selected .day-num { color: #fff; }
+    .day-cell:hover:not(.other-month) { background: #eee; }
+    .day-cell.selected:hover { background: #1565c0; }
+    .list-panel {
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .list-panel h2 { margin: 0 0 12px; font-size: 16px; color: #333; }
+    .entry-item {
+      border-bottom: 1px solid #eee;
+      padding: 12px 0;
+      cursor: pointer;
+      scroll-margin-top: 16px;
+    }
+    .entry-item:last-child { border-bottom: none; }
+    .entry-item:hover { background: #f9f9f9; }
+    .entry-item.highlighted { background: #e3f2fd; border-radius: 6px; padding-left: 8px; margin: 0 -8px; }
+    .entry-date {
+      font-weight: 600;
+      color: #1976d2;
+      margin-bottom: 6px;
+      font-size: 14px;
+    }
+    .entry-content {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #333;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .entry-content ul { margin: 4px 0; padding-left: 20px; }
+    .entry-content a { color: #1976d2; }
+    .empty-state {
+      color: #888;
+      text-align: center;
+      padding: 40px 20px;
+    }
+    .year-hint {
+      font-size: 12px;
+      color: #666;
+      margin-left: 8px;
+    }
+    .year-hint input { width: 52px; padding: 4px; margin-left: 4px; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <label class="btn">Select diary file
+      <input type="file" id="fileInput" accept=".md,.markdown,.txt">
+    </label>
+    <span class="year-hint">Default year for M.d dates: <input type="number" id="defaultYear" value="2026" min="2000" max="2100"></span>
+    <div class="paste-area">
+      <textarea id="pasteInput" placeholder="Or paste your diary markdown here, then click Apply below."></textarea>
+    </div>
+    <button type="button" class="btn" id="applyPaste">Apply pasted text</button>
+    <button type="button" class="btn" id="exportHtml">Export as standalone HTML</button>
+  </div>
+
+  <div class="layout">
+    <main class="list-panel">
+      <h2 id="listTitle">Current version (diff from initial)</h2>
+      <div class="source-wrap">
+        <div id="diffView" class="diff-view"></div>
+        <button type="button" class="btn" id="updateDiffBtn">Update diff</button>
+      </div>
+    </main>
+    <aside class="calendar-panel">
+      <div class="month-nav">
+        <button type="button" id="prevMonth" aria-label="Previous month">&larr;</button>
+        <span id="monthLabel">—</span>
+        <button type="button" id="nextMonth" aria-label="Next month">&rarr;</button>
+      </div>
+      <div class="weekdays">
+        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+      </div>
+      <div class="days" id="calendarGrid"></div>
+    </aside>
+  </div>
+
+  <script>
+(function () {
+  "use strict";
+
+  var DEFAULT_YEAR = 2026;
+  var entries = [];
+  // Only updated when importing from top (file or paste). Baseline for left panel "original version" in diff.
+  var originalEntries = [];
+  var editedContent = {};
+  var viewYear = new Date().getFullYear();
+  var viewMonth = new Date().getMonth();
+  var selectedDate = null;
+
+  if (window.__DIARY_ENTRIES__ && Array.isArray(window.__DIARY_ENTRIES__) && window.__DIARY_ENTRIES__.length > 0) {
+    entries = window.__DIARY_ENTRIES__;
+    originalEntries = entries.map(function (e) { return { date: e.date, content: e.content }; });
+    viewYear = parseInt(entries[0].date.slice(0, 4), 10);
+    viewMonth = parseInt(entries[0].date.slice(5, 7), 10) - 1;
+  }
+
+  // ----- Parser: support ## YYYY-MM-DD and M.d / M.d 周X (whole line only)
+
+  function parseDiary(text, defaultYear) {
+    defaultYear = defaultYear || DEFAULT_YEAR;
+    var entries = [];
+    var lines = text.split(/\r?\n/);
+    var i = 0;
+
+    // ISO date at start of line (optional # or ##)
+    var reIso = /^(#{1,2}\s*)?(\d{4})-(\d{2})-(\d{2})\b/;
+    // M.d or M.d 周X only (whole line) so "2.24 BR6" is not treated as date
+    var reMd = /^(\d{1,2})\.(\d{1,2})(?:\s*周[一二三四五六日])?\s*$/;
+    // M.d-M.d range at line start - use first date
+    var reRange = /^(\d{1,2})\.(\d{1,2})-(\d{1,2})\.(\d{1,2})\s/;
+
+    function toYMD(y, m, d) {
+      m = parseInt(m, 10);
+      d = parseInt(d, 10);
+      return y + "-" + (m < 10 ? "0" + m : "" + m) + "-" + (d < 10 ? "0" + d : "" + d);
+    }
+
+    while (i < lines.length) {
+      var line = lines[i];
+      var dateStr = null;
+
+      var matchIso = line.match(reIso);
+      if (matchIso) {
+        dateStr = toYMD(matchIso[2], matchIso[3], matchIso[4]);
+      } else {
+        var matchRange = line.match(reRange);
+        if (matchRange) {
+          dateStr = toYMD(String(defaultYear), matchRange[1], matchRange[2]);
+        } else {
+          var matchMd = line.match(reMd);
+          if (matchMd) {
+            dateStr = toYMD(String(defaultYear), matchMd[1], matchMd[2]);
+          }
+        }
+      }
+
+      if (dateStr) {
+        var contentLines = [];
+        i++;
+        while (i < lines.length && !lines[i].match(reIso) && !lines[i].match(reMd) && !lines[i].match(reRange)) {
+          contentLines.push(lines[i]);
+          i++;
+        }
+        var content = normalizeLineEndings(contentLines.join("\n"));
+        entries.push({ date: dateStr, content: content });
+        continue;
+      }
+      i++;
+    }
+
+    entries.sort(function (a, b) { return a.date.localeCompare(b.date); });
+    return entries;
+  }
+
+  // ----- Get to-dos: content between two "- [ ]" lines belongs to the previous todo
+  function getTodosForContent(content) {
+    if (!content || !content.trim()) return [];
+    var lines = content.split(/\r?\n/);
+    var re = /^\s*-\s*\[[\sxX]\]\s*(.*)$/;
+    var out = [];
+    var current = null;
+    for (var i = 0; i < lines.length; i++) {
+      var m = lines[i].match(re);
+      if (m) {
+        if (current !== null) out.push(current.trim());
+        current = m[1];
+      } else if (current !== null) {
+        current = current + "\n" + lines[i];
+      }
+    }
+    if (current !== null) out.push(current.trim());
+    return out;
+  }
+
+  function normalizeLineEndings(s) {
+    return (s || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  }
+
+  // ----- Minimal Markdown to HTML (offline)
+  function mdToHtml(text) {
+    if (!text) return "";
+    var html = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    html = html.replace(/\n/g, "<br>\n");
+    return html;
+  }
+
+  function getDefaultYear() {
+    var el = document.getElementById("defaultYear");
+    return el ? parseInt(el.value, 10) || DEFAULT_YEAR : DEFAULT_YEAR;
+  }
+
+  function diffLines(oldStr, newStr) {
+    var oldLines = (oldStr || "").split(/\r?\n/);
+    var newLines = (newStr || "").split(/\r?\n/);
+    var result = [];
+    var i = 0, j = 0;
+    while (i < oldLines.length || j < newLines.length) {
+      if (i < oldLines.length && j < newLines.length && oldLines[i] === newLines[j]) {
+        result.push({ type: "unchanged", line: oldLines[i] });
+        i++;
+        j++;
+      } else if (i >= oldLines.length) {
+        result.push({ type: "added", line: newLines[j] });
+        j++;
+      } else if (j >= newLines.length) {
+        result.push({ type: "deleted", line: oldLines[i] });
+        i++;
+      } else {
+        var foundInNew = newLines.indexOf(oldLines[i], j);
+        var foundInOld = oldLines.indexOf(newLines[j], i);
+        if (foundInNew !== -1 && (foundInOld === -1 || foundInNew - j <= foundInOld - i)) {
+          while (j < foundInNew) {
+            result.push({ type: "added", line: newLines[j] });
+            j++;
+          }
+          result.push({ type: "unchanged", line: oldLines[i] });
+          i++;
+          j = foundInNew + 1;
+        } else if (foundInOld !== -1) {
+          while (i < foundInOld) {
+            result.push({ type: "deleted", line: oldLines[i] });
+            i++;
+          }
+          result.push({ type: "unchanged", line: newLines[j] });
+          j++;
+          i = foundInOld + 1;
+        } else {
+          result.push({ type: "deleted", line: oldLines[i] });
+          i++;
+        }
+      }
+    }
+    return result;
+  }
+
+  function getCurrentEntriesFromCalendar() {
+    var current = {};
+    originalEntries.forEach(function (e) {
+      current[e.date] = e.content;
+    });
+    var grid = document.getElementById("calendarGrid");
+    if (grid) {
+      var cells = grid.querySelectorAll(".day-cell .day-edit");
+      for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        if (cell.contentEditable !== "true") continue;
+        var parent = cell.closest(".day-cell");
+        if (parent && parent.dataset.date) {
+          editedContent[parent.dataset.date] = normalizeLineEndings(cell.innerText);
+        }
+      }
+    }
+    Object.keys(editedContent).forEach(function (date) {
+      current[date] = normalizeLineEndings(editedContent[date]);
+    });
+    return current;
+  }
+
+  // Show left panel as origin content only (no diff). Used after Apply pasted text / file load.
+  function renderLeftAsOrigin() {
+    var container = document.getElementById("diffView");
+    if (!container) return;
+    if (originalEntries.length === 0) {
+      container.innerHTML = "<div class=\"empty-state\">Import a diary file (Select diary file) or paste above and click Apply pasted text.</div>";
+      return;
+    }
+    var html = [];
+    var dates = originalEntries.map(function (e) { return e.date; }).sort();
+    for (var di = 0; di < dates.length; di++) {
+      var date = dates[di];
+      var ent = originalEntries.find(function (e) { return e.date === date; });
+      var content = ent ? normalizeLineEndings(ent.content) : "";
+      html.push("<div class=\"diff-date\">" + date + "</div>");
+      var lines = content.split(/\n/);
+      for (var k = 0; k < lines.length; k++) {
+        html.push("<div class=\"diff-unchanged\">" + mdToHtml(lines[k] || "") + "</div>");
+      }
+    }
+    container.innerHTML = html.join("");
+  }
+
+  // Show left panel as current (from right) with diff from origin. Used when user clicks Update diff.
+  function renderDiffView() {
+    var container = document.getElementById("diffView");
+    if (!container) return;
+    var current = getCurrentEntriesFromCalendar();
+    var allDates = {};
+    originalEntries.forEach(function (e) { allDates[e.date] = true; });
+    Object.keys(current).forEach(function (d) { allDates[d] = true; });
+    var dates = Object.keys(allDates).sort();
+    var html = [];
+    for (var di = 0; di < dates.length; di++) {
+      var date = dates[di];
+      var oldC = originalEntries.find(function (e) { return e.date === date; });
+      var newC = current[date];
+      var oldContent = oldC ? oldC.content : "";
+      var newContent = newC !== undefined ? newC : "";
+      oldContent = normalizeLineEndings(oldContent);
+      newContent = normalizeLineEndings(newContent);
+      html.push("<div class=\"diff-date\">" + date + "</div>");
+      var diff = diffLines(oldContent, newContent);
+      for (var k = 0; k < diff.length; k++) {
+        var d = diff[k];
+        var lineHtml = mdToHtml(d.line || "");
+        if (d.type === "deleted") {
+          html.push("<div class=\"diff-deleted\">" + lineHtml + "</div>");
+        } else if (d.type === "added") {
+          html.push("<div class=\"diff-added\">" + lineHtml + "</div>");
+        } else {
+          html.push("<div class=\"diff-unchanged\">" + lineHtml + "</div>");
+        }
+      }
+    }
+    if (html.length) {
+      container.innerHTML = html.join("");
+    } else {
+      var total = originalEntries.length;
+      container.innerHTML = total > 0
+        ? "<div class=\"empty-state\">Loaded " + total + " entries. Edit the calendar on the right, then click Update diff to see changes.</div>"
+        : "<div class=\"empty-state\">Import a diary file (Select diary file) or paste above and click Apply pasted text.</div>";
+    }
+  }
+
+  function renderCalendar() {
+    var grid = document.getElementById("calendarGrid");
+    var monthLabel = document.getElementById("monthLabel");
+    if (!grid || !monthLabel) return;
+
+    var monthNames = ["January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December"];
+    monthLabel.textContent = monthNames[viewMonth] + " " + viewYear;
+
+    var first = new Date(viewYear, viewMonth, 1);
+    var last = new Date(viewYear, viewMonth + 1, 0);
+    var startDay = (first.getDay() + 6) % 7;
+    var daysInMonth = last.getDate();
+
+    var contentByYMD = {};
+    entries.forEach(function (e) {
+      contentByYMD[e.date] = e.content;
+    });
+
+    var existingCells = grid.querySelectorAll(".day-cell .day-edit");
+    for (var ei = 0; ei < existingCells.length; ei++) {
+      var ed = existingCells[ei];
+      var parentCell = ed.closest(".day-cell");
+      if (parentCell && parentCell.dataset.date) {
+        editedContent[parentCell.dataset.date] = ed.innerText.trim();
+      }
+    }
+
+    var today = new Date();
+    var todayStr = today.getFullYear() + "-" + (String(today.getMonth() + 1).padStart(2, "0")) + "-" + (String(today.getDate()).padStart(2, "0"));
+
+    grid.innerHTML = "";
+    var totalCells = Math.ceil((startDay + daysInMonth) / 7) * 7;
+    var cellDate = new Date(viewYear, viewMonth, 1 - startDay);
+
+    for (var c = 0; c < totalCells; c++) {
+      var y = cellDate.getFullYear();
+      var m = cellDate.getMonth();
+      var d = cellDate.getDate();
+      var ymd = y + "-" + (String(m + 1).padStart(2, "0")) + "-" + (String(d).padStart(2, "0"));
+
+      var cell = document.createElement("div");
+      cell.className = "day-cell";
+      cell.dataset.date = ymd;
+      if (m !== viewMonth) cell.classList.add("other-month");
+      if (ymd === todayStr) cell.classList.add("today");
+      var content = editedContent[ymd] !== undefined ? editedContent[ymd] : contentByYMD[ymd];
+      if (content) cell.classList.add("has-entry");
+
+      var numSpan = document.createElement("span");
+      numSpan.className = "day-num";
+      numSpan.textContent = d;
+      cell.appendChild(numSpan);
+
+      var todosDiv = document.createElement("div");
+      todosDiv.className = "day-todos day-edit";
+      todosDiv.contentEditable = true;
+      todosDiv.spellcheck = false;
+      if (content && m === viewMonth) {
+        todosDiv.textContent = content;
+      } else if (content && m !== viewMonth) {
+        todosDiv.textContent = content;
+        todosDiv.contentEditable = false;
+      }
+      cell.appendChild(todosDiv);
+
+      if (ymd === selectedDate) cell.classList.add("selected");
+
+      cell.addEventListener("click", function (ev) {
+        if (ev.target.closest(".day-edit")) return;
+        var dt = ev.currentTarget.dataset.date;
+        setSelectedDate(dt);
+        renderCalendar();
+      });
+
+      grid.appendChild(cell);
+      cellDate.setDate(cellDate.getDate() + 1);
+    }
+  }
+
+  function setSelectedDate(ymd) {
+    selectedDate = ymd;
+  }
+
+  function renderList() {
+    renderDiffView();
+  }
+
+  // Called only from top input (file select or paste + Apply). This input is origin: first shown on right calendar, then stored as left panel diff baseline.
+  function loadContent(rawText) {
+    rawText = normalizeLineEndings((rawText != null ? String(rawText) : "").replace(/^\uFEFF/, ""));
+    var year = getDefaultYear();
+    entries = parseDiary(rawText, year);
+    originalEntries = entries.map(function (e) { return { date: e.date, content: normalizeLineEndings(e.content) }; });
+    editedContent = {};
+    var d = new Date();
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
+    if (entries.length) {
+      var first = entries[0].date;
+      viewYear = parseInt(first.slice(0, 4), 10);
+      viewMonth = parseInt(first.slice(5, 7), 10) - 1;
+    }
+    selectedDate = null;
+    var grid = document.getElementById("calendarGrid");
+    if (grid) grid.innerHTML = "";
+    renderCalendar();
+    renderLeftAsOrigin();
+    var fileInput = document.getElementById("fileInput");
+    if (fileInput) fileInput.value = "";
+  }
+
+  function bindEvents() {
+    var fileInput = document.getElementById("fileInput");
+    if (fileInput) {
+      fileInput.addEventListener("change", function () {
+        var f = fileInput.files[0];
+        if (!f) return;
+        var r = new FileReader();
+        r.onload = function () {
+          var text = r.result;
+          if (text != null) loadContent(text);
+        };
+        r.onerror = function () { loadContent(""); };
+        r.readAsText(f, "UTF-8");
+      });
+    }
+
+    var applyPasteBtn = document.getElementById("applyPaste");
+    var pasteInput = document.getElementById("pasteInput");
+    if (applyPasteBtn && pasteInput) {
+      applyPasteBtn.addEventListener("click", function () {
+        loadContent(pasteInput.value || "");
+      });
+    }
+
+    document.getElementById("updateDiffBtn").addEventListener("click", function () {
+      renderDiffView();
+    });
+
+    document.getElementById("prevMonth").addEventListener("click", function () {
+      viewMonth--;
+      if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+      renderCalendar();
+    });
+    document.getElementById("nextMonth").addEventListener("click", function () {
+      viewMonth++;
+      if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+      renderCalendar();
+    });
+
+    document.getElementById("exportHtml").addEventListener("click", function () {
+      if (entries.length === 0) {
+        alert("Load or paste diary content first.");
+        return;
+      }
+      var dataScript = "<script>window.__DIARY_ENTRIES__ = " + JSON.stringify(entries) + ";<\/script>";
+      var html = document.documentElement.outerHTML.replace("</head>", dataScript + "</head>");
+      var blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "diary-calendar-export.html";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  }
+
+  bindEvents();
+  renderCalendar();
+  renderLeftAsOrigin();
+})();
+  </script>
+</body>
+</html>
